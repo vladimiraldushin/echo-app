@@ -48,71 +48,26 @@ Echo — нативное macOS-приложение для **автоматич
 |---|---|---|
 | Язык | Swift 5.10+ | Нативная разработка |
 | UI | SwiftUI | Интерфейс |
-| Транскрипция | FluidAudio SDK (Parakeet TDT v3) | Речь → текст |
-| Диаризация | FluidAudio SDK (OfflineDiarizer) | Разделение спикеров |
+| Транскрипция | WhisperKit | Речь → текст |
+| Диаризация | NativeDiarizer и SpeakerAligner | Разделение спикеров |
 | ML Runtime | CoreML + Apple Neural Engine | On-device inference |
 | Аудио | AVFoundation | Загрузка и конвертация |
-| Хранение | SwiftData | История транскрипций |
+| Сохранение | ExportService | Экспорт результата |
 | Архитектура | MVVM + Coordinator | Структура кода |
 
 ---
 
 ## Архитектура
 
-```
-Echo/
-├── App/                          # Точка входа, DI, SwiftData setup
-├── Features/
-│   ├── Import/                   # Drag & Drop, файловый диалог
-│   │   ├── ImportView.swift
-│   │   └── ImportViewModel.swift
-│   ├── Transcription/            # Основной экран транскрипции
-│   │   ├── TranscriptionView.swift
-│   │   ├── TranscriptionViewModel.swift
-│   │   └── SegmentRowView.swift
-│   ├── History/                  # История транскрипций
-│   │   ├── HistoryView.swift
-│   │   └── HistoryViewModel.swift
-│   └── Export/                   # Экспорт в разные форматы
-│       ├── ExportView.swift
-│       └── ExportViewModel.swift
-├── Services/
-│   ├── AudioConverter.swift      # AVFoundation → 16kHz mono Float32 PCM
-│   ├── TranscriptionService.swift # FluidAudio Transcriber wrapper
-│   ├── DiarizationService.swift  # FluidAudio OfflineDiarizer wrapper
-│   ├── AlignmentService.swift    # Сопоставление транскрипции и диаризации
-│   └── StorageService.swift      # SwiftData CRUD
-├── Models/
-│   ├── AudioFile.swift
-│   ├── TranscriptionResult.swift
-│   ├── Speaker.swift
-│   └── Segment.swift
-└── Resources/
-    ├── Localizable.strings (RU)
-    └── Localizable.strings (EN)
-```
+Устройство, границы и сценарии отказа описаны в [arc42](docs/architecture/arc42.md).
+Порядок вызовов задаёт [модель экрана расшифровки](Echo/Features/Transcription/TranscriptionViewModel.swift).
 
-### Паттерн обработки
+1. AudioConverter готовит отсчёты аудио.
+2. WhisperTranscriptionService загружает модель WhisperKit и распознаёт речь с интервалами слов.
+3. NativeDiarizer выделяет группы говорящих. SpeakerAligner связывает их со словами.
+4. Экран показывает результат, который можно сохранить через диалог экспорта.
 
-```
-[Файл] → AudioConverter → [Float32 16kHz mono]
-                                    ↓
-              ┌─────────────────────┴─────────────────────┐
-              ↓                                           ↓
-   TranscriptionService                       DiarizationService
-   (Parakeet TDT v3)                         (OfflineDiarizer)
-   word-level timestamps                      speaker intervals
-              └─────────────────────┬─────────────────────┘
-                                    ↓
-                           AlignmentService
-                        (максимальное перекрытие)
-                                    ↓
-                    [Сегменты: спикер + время + текст]
-                                    ↓
-                        SwiftData → UI → Экспорт
-```
-
----
+Службы TranscriptionService и DiarizationService оставлены в проекте как отдельный вариант. Следующие примеры относятся к нему.
 
 ## Ключевые API (FluidAudio)
 
